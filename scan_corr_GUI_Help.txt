@@ -75,6 +75,9 @@ Rotate H (V):
 Auto remove databar:
   This will attempt to detect a databar in the bottom of the image and remove it before starting the correction. If this fails and the databar remains, another option is to exclude it by defining the Region Of Interest ROI accordingly.
 
+Contrast correction:
+  The two scans may differ in brightness and contrast, which disturbs the correlation between them. When enabled, the V image is corrected with one gain and one offset, such that the mean and the standard deviation of its gray values inside the ROI match those of the H image. The applied gain and offset are reported in the status and the logfile. Consequently, the gray values of the corrected image follow those of the H image. Gradual changes in brightness within one image are not corrected.
+
 ROI:
   The size of the edge (boundary) to exclude from the Region Of Interest (ROI). The ROI is defined relative to the images as they are after the <Preparation> and <Rigid Body Translation>. The algorithm will still return results in region outside of the ROI, they just do not influence the computations. The displacements outside of the ROI will be extrapolated linearly using 10% of the data near the edge. Alternatively, it is possible to define each edge of the ROI separately [left, right, top, bottom].
 
@@ -82,7 +85,7 @@ Select ROI:
    Use the mouse to draw the region of interest in the preview window in the left. Click once using the left mouse button to select one corner, click again to select the opposite corner and close the tool. Note that, the actual definition of the ROI will be relative to the rotated and cropped image as they are after the RBT part. Consequently, the drawn ROI may be inaccurate. A yellow box is drawn in the preview to indicate the estimated image after cropping.
 
 Rigid Body Translation ------------------
-  This part uses a cross-correlation algorithm computed using FFT to estimate rigid body translations (RBT). Afterwards it will cut out the largest possible rectangle from both H and V without interpolating. 
+  This part uses a cross-correlation algorithm computed using FFT to estimate rigid body translations (RBT). Afterwards it will cut out the largest possible rectangle from both H and V without interpolating.  Only the gray values inside the ROI are used to find the translation, such that features outside of the ROI (e.g. the background around a sample) do not influence it.
 
 FFT Window:
   The above method applies the Fast Fourier Transform, which assumes periodicity. Typically, our images are not periodic, which will create some border artifacts. The applied window will greatly reduce these artifacts. The parameter is called the radius in a Tukey window which roughly translates to the relative border around the image that is affected by the window.
@@ -101,7 +104,7 @@ Bin
   Bin the images to superpixels of size NxN. Namely, it will reduce the image size by averaging the graylevels of groups of pixels. Bin = 1 means do nothing. This has a blurring effect on the image while at the same time drastically reducing the number of pixels. The blurring effect will make the algorithm more robust but less precise. Reducing the number of pixels will make it much faster. It is advised to use Bin values between 8 and 1 decreasing along the steps.
 
 Blur
-  Apply a Gaussian blur filter of radius R to the images. This removes details from the image making the algorithm more robust but less precise. Blur = 0 means do nothing. The effect is similar as with <Bin>, however, this time there is no computational advantage. The applied blur is of higher quality compared to the blur due to binning. Blur values in the range of 50 to 0 are common. The higher end depends a lot on the image size and the size of the visual pattern. As with the above, it is advised to gradually decrease the Blur amount during the steps, finally, using Blur = 0 for the final step. Although <Blur> is applied after <Bin> it is always defined with respect to the original pixel size, ergo, it is scaled according to the used <Bin> value.
+  Apply a Gaussian blur filter of radius R to the images. This removes details from the image making the algorithm more robust but less precise. Blur = 0 means do nothing. The effect is similar as with <Bin>, however, this time there is no computational advantage. The applied blur is of higher quality compared to the blur due to binning. Blur values in the range of 50 to 0 are common. The higher end depends a lot on the image size and the size of the visual pattern. As with the above, it is advised to gradually decrease the Blur amount during the steps, finally, using Blur = 0 for the final step. Although <Blur> is applied after <Bin> it is always defined with respect to the original pixel size, ergo, it is scaled according to the used <Bin> value. Note, the image pattern should survive the blur (and the binning): for a fine pattern, e.g. a speckle of only a few pixels, a large blur leaves nothing to correlate and the step will not converge. In that case keep both Blur and Bin at 2 or lower for all steps.
 
 ConvCrit
   The convergence criteria in terms of the Root Mean Square of the displacement, in units of pixels, below which the procedure is considered converged. Since the corrected image only depends on the final step it is advised to use a weak criterium for all steps, say 0.01, except for the final step, which merits a strict criterium, say 0.0001.
@@ -120,9 +123,13 @@ InterpMethod
 
 Contact
 ----------------------------------
-This tool is the result of the MATMECA workgroup collaborations. Please contact either of the following for information on licenses and or to discuss errors bugs and features.
+This tool is the result of the MATMECA workgroup collaborations. Please contact either of the following to discuss errors bugs and features.
 Jan Neggers: jan.neggers@centralesupelec.fr
-Eva Héripré: eva.heripre@centralesupelec.fr
+Eva HÃ©riprÃ©: eva.heripre@centralesupelec.fr
+
+License
+----------------------------------
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation, version 3 of the License. See the files COPYING and COPYING.LESSER.
 
 Warranty
 ----------------------------------

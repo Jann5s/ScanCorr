@@ -6,8 +6,8 @@ function out = scan_corr(gh,gv,varargin)
 %
 % out is the output structure with the following fields:
 % im          : the corrected image 0.5*(gh(x+uh) + gv(x+uv))
-% res         : the residual image (gh(x+uh) - gv(x+uv))
-% r           : the rms of res
+% R           : the residual image (gh(x+uh) - gv(x+uv))
+% r           : the rms of R
 % uh          : the row displacements applied to gh (in x and y)
 % uv          : the column displacements applied to gv (in x and y)
 % ind_drift   : the mean strain due to drift [hx, hy ; vx, vy]
@@ -128,7 +128,7 @@ function out = scan_corr(gh,gv,varargin)
 % 
 % RotateH       : (0) the number of 90 degrees counter clockwise rotations
 %                 for the horizontal image
-% RotateH       : (&) the number of 90 degrees counter clockwise rotations
+% RotateV       : (1) the number of 90 degrees counter clockwise rotations
 %                 for the vertical image
 % DatabarRemove : (true) use false to disable automatic databar removal
 % ROI           : (50) the number of pixels from each border to ignore.
@@ -140,9 +140,15 @@ function out = scan_corr(gh,gv,varargin)
 %                 with NaN values.
 % 
 % RBT_flag      : (true) use false to disable the Rigid Body Translation 
-%                 correction
+%                 correction. Only the gray values inside the ROI are
+%                 used to find the translation.
 % RBT_Window    : (0.1) the radius of the applied Tukey window, see also
-%                 the matlab function TUKEYWIN
+%                 the matlab function TUKEYWIN, set to 0 to disable
+% 
+% ContrastCorr  : (true) apply a gain and an offset to the vertical image
+%                 such that the mean and the standard deviation of its gray
+%                 values inside the ROI match those of the horizontal
+%                 image. Use false to disable.
 % 
 % Steps_flag    : (true) use false to disable the Pyramid Step section
 % PolyOrder     : ([2, 2, 0, 0, 0]) the order of the applied polynomial
@@ -154,7 +160,8 @@ function out = scan_corr(gh,gv,varargin)
 % Bin           : ([4, 4, 2, 2, 1]) bin the image into superpixels of size
 %                 NxN.
 % Blur          : ([8, 4, 2, 1, 0]) blur the image with a gaussian blur of
-%                 radius R
+%                 radius R. For a fine image pattern (a few pixels)
+%                 keep both Blur and Bin at 2 or lower.
 % ConvCrit      : ([1e-3, 1e-3, 1e-3, 1e-3, 1e-4]) consider the step
 %                 converged if the RMS of the update in the displacement is
 %                 smaller than this criterium.
@@ -174,10 +181,17 @@ function out = scan_corr(gh,gv,varargin)
 % Contact 
 % ----------------------------------
 % This tool is the result of the MATMECA workgroup collaborations. Please
-% contact either of the following for information on licenses and or to
-% discuss errors bugs and features. 
+% contact either of the following to discuss errors bugs and features. 
 % Jan Neggers: jan.neggers@centralesupelec.fr 
-% Eva H?ripr?: eva.heripre@centralesupelec.fr
+% Eva Heripre: eva.heripre@centralesupelec.fr
+% 
+% License 
+% ----------------------------------
+% ScanCorr version 2.2
+% This program is free software: you can redistribute it and/or modify it
+% under the terms of the GNU Lesser General Public License as published by
+% the Free Software Foundation, version 3 of the License. See the files
+% COPYING and COPYING.LESSER.
 % 
 % Warranty 
 % ----------------------------------
@@ -205,6 +219,7 @@ opt.Plot = true;
 opt.Verbose = 2;
 
 opt.Savename = '';
+opt.Logfile = '';
 opt.TIFdepth = 8; % or 16
 opt.SaveRBT = true;
 opt.SaveCOR = true;
@@ -221,6 +236,8 @@ opt.ROI_NAN = false;
 
 opt.RBT_flag = true;
 opt.RBT_Window = 0.1; % tukeywin
+
+opt.ContrastCorr = true;
 
 opt.Steps_flag = true;
 opt.PolyOrder = [2, 2, 0, 0, 0];
@@ -264,7 +281,16 @@ else
     hdl_abort = NaN;
 end
 
+% the bit depth may be given as text (e.g. '16')
+if ischar(opt.TIFdepth) || isstring(opt.TIFdepth)
+    opt.TIFdepth = str2double(opt.TIFdepth);
+end
+if ~isscalar(opt.TIFdepth) || ~any(opt.TIFdepth == [8, 16])
+    error('TIFdepth must be 8 or 16')
+end
+
 if isempty(opt.Savename)
+    opt.Logfile = '';
     opt.SaveRBT = false;
     opt.SaveCOR = false;
     opt.SaveRES = false;
@@ -330,20 +356,25 @@ end
 if opt.Plot && ~opt.gui
     w1 = 0.1;
     w2 = 0.57;
-    InterpMethod = 0.05;
+    s = 0.05;
     xpos(1) = 0.13;
-    xpos(2) = xpos(1)+w1+InterpMethod;
-    
+    xpos(2) = xpos(1)+w1+s;
+
     h1 = 0.1;
     h2 = 0.6;
     ypos(1) = 0.1;
-    ypos(2) = xpos(1)+h1+InterpMethod;
+    ypos(2) = xpos(1)+h1+s;
     
     col1 = [     0    0.4470    0.7410];
     col2 = [0.8500    0.3250    0.0980];
     
     figpos = [50 50 830 800];
     hdl_fig = figure('Position',figpos);
+
+    % force the light theme (R2025a and newer), the colors assume it
+    if isprop(hdl_fig,'Theme')
+        theme(hdl_fig,'light');
+    end
     
     % set the paper position to 1 inch per 100 pixels
     set(hdl_fig,'PaperUnits','inches','PaperPosition',figpos.*[0 0 1e-2 1e-2])
@@ -480,41 +511,49 @@ if opt.RBT_flag
     % -------------------
     
     % map from index to displacement
-    umap = ifftshift( (1:n) - floor(n/2) - 1);
+    umapn = ifftshift( (1:n) - floor(n/2) - 1);
+    umapm = ifftshift( (1:m) - floor(m/2) - 1);
     
-    if opt.RBT_Window > 0
-        % apply a window
-        wn = tukeywin(n,opt.RBT_Window);
-        wm = tukeywin(m,opt.RBT_Window);
-        W = wn * wm.';
-        
-        ghc = ghc.*W;
-        gvc = gvc.*W;
+    % only the ROI is used to find the translation, such that it is not
+    % dominated by features outside of it
+    if isscalar(opt.ROI)
+        roi0 = opt.ROI * [1, 1, 1, 1];
+    elseif numel(opt.ROI) == 4
+        roi0 = opt.ROI;
     else
-        % 1px edge blurring
-        ghc([1,end],:) = 0.5*(ghc([1,end],:) + ghc([end,1],:));
-        ghc(:,[1,end]) = 0.5*(ghc(:,[1,end]) + ghc(:,[end,1]));
-        gvc([1,end],:) = 0.5*(gvc([1,end],:) + gvc([end,1],:));
-        gvc(:,[1,end]) = 0.5*(gvc(:,[1,end]) + gvc(:,[end,1]));
+        error('ROI definition is the incorrect size')
+    end
+    Jw = max(ceil(roi0(1)),1) : min(floor(m-roi0(2)+1),m);
+    Iw = max(ceil(roi0(3)),1) : min(floor(n-roi0(4)+1),n);
+    if (numel(Iw) < 16) || (numel(Jw) < 16)
+        Iw = 1:n;
+        Jw = 1:m;
     end
     
-    % zero-normalize the facet (ZNCC)
-    ghc = ghc - mean(ghc(:));
-    gvc = gvc - mean(gvc(:));
+    % apply a window (zero outside the ROI)
+    W = zeros(n,m,'single');
+    W(Iw,Jw) = tukeywindow(numel(Iw),opt.RBT_Window) * tukeywindow(numel(Jw),opt.RBT_Window).';
+    
+    % remove the mean before windowing, otherwise the shape of the window
+    % itself correlates (at zero displacement)
+    ghc = (ghc - mean(ghc(Iw,Jw),'all')) .* W;
+    gvc = (gvc - mean(gvc(Iw,Jw),'all')) .* W;
+    
+    % normalize (ZNCC)
     ghc = ghc./std(ghc(:));
     gvc = gvc./std(gvc(:));
     
     % Cross-Correlation function
-    cc = ifft2( conj(fft2(ghc)) .* fft2(gvc) ) ./ (n*n);
+    cc = ifft2( conj(fft2(ghc)) .* fft2(gvc) ) ./ (n*m);
     
     % find the maximum in the ccf (location of best correlation)
     [C, I] = max(cc(:));
     
     % get the displacement
-    [Ii, Ij] = ind2sub([n,n],I);
-    urbt = umap([Ij,Ii]);
+    [Ii, Ij] = ind2sub([n,m],I);
+    urbt = [umapm(Ij), umapn(Ii)];
     
-    if C < 0.4
+    if C < 0.2
         warning('fft dic: low corrlation index (C = %g), perhaps the orientations of gh and gv are incorrect?',C);
         appendstat(Hs,'WARNING: fft dic: low corrlation index (C = %g), perhaps the orientations of gh and gv are incorrect?',C);
     end
@@ -595,6 +634,22 @@ end
 
 % force the ROI to be inside the image
 opt.ROI = clamp(opt.ROI,1,[m,m,n,n]);
+
+% Contrast correction
+% ==================================================
+% the two scans may differ in brightness and contrast, which biases the
+% correlation. Match gv to gh using the gray values inside the ROI.
+if opt.ContrastCorr
+    % the ROI is not necessarily defined with integers
+    Ir = max(floor(opt.ROI(3)),1) : min(ceil(opt.ROI(4)),n);
+    Jr = max(floor(opt.ROI(1)),1) : min(ceil(opt.ROI(2)),m);
+    [gv, cc_gain, cc_offset] = contrast_match(gh,gv,Ir,Jr);
+    
+    if opt.Verbose > 0
+        logprintf(opt.Logfile,'Contrast correction of V: gain %.4f, offset %.4f\n',cc_gain,cc_offset);
+        appendstat(Hs,'Contrast correction of V: gain %.4f, offset %.4f',cc_gain,cc_offset);
+    end
+end
 
 % Part 2 - Steps
 % ==================================================
@@ -871,8 +926,8 @@ else
     Nrv = roih(2) - roih(1);
     Nv = floor(Nrv / LineThickness);
     ind = floor(linspace(1,Nv+1,Nrv+1));
-    LTv( roiv(1)+(1:Nrv) ) = ind(1:Nrv);
-    
+    LTv( roih(1)+(1:Nrv) ) = ind(1:Nrv);
+
 end
 
 % Output
@@ -881,27 +936,26 @@ end
 % recompute the image without binning nor blurring
 [f, R] = scan_corr_im_mex(gh,gv,Ah,Av,InterpMethod);
 
-if opt.SavePNG
+if opt.SavePNG && opt.Plot && ishandle(hdl_fig)
     filename = sprintf('%s_scancorr.png',opt.Savename);
-    FigPosition = hdl_fig.Position;
-    hdl_pan = hdl_a.Parent;
+    hdl_pan = hdl_a(1).Parent;
     if strcmpi(hdl_pan.Type, 'uipanel')
+        % in the GUI, copy the result panel to a temporary figure, printing
+        % a figure with uicontrols is not reliable (R2025a and newer)
+        FigPosition = hdl_fig.Position;
         PanPosition = FigPosition .* hdl_pan.Position;
-        Position = [FigPosition(1:2), PanPosition(3:4)];
+        fig = figure('Name', filename, 'Position', [FigPosition(1:2), PanPosition(3:4)]);
+        if isprop(fig,'Theme')
+            drawnow;pause(0.1);
+            theme(fig,'light');
+        end
+        copyobj(hdl_pan.Children, fig);
+        drawnow
+        savepng(filename,fig,opt.dpi)
+        delete(fig);
     else
-        Position = FigPosition;
+        savepng(filename,hdl_fig,opt.dpi)
     end
-    fig = figure('Name', filename, 'Position', Position);
-    % force light theme
-    if ~isMATLABReleaseOlderThan("R2025a")
-        drawnow;pause(0.1);
-        theme(fig,'light');
-    end
-
-    copyobj(hdl_pan.Children, fig);
-    drawnow
-    savepng(filename,fig,opt.dpi)
-    delete(fig);
 end
 
 out.im = f;
@@ -1102,6 +1156,42 @@ else
     A = A(1:n,:);
 end
 
+end
+
+% ==================================================
+function [gv, gain, offset] = contrast_match(gh,gv,I,J)
+% apply a gain and an offset to gv, such that its mean and standard
+% deviation inside the region (I,J) match those of gh
+gain = 1;
+offset = 0;
+if isempty(I) || isempty(J)
+    return
+end
+fh = double(gh(I,J));
+fv = double(gv(I,J));
+gain = std(fh(:)) / std(fv(:));
+if ~isfinite(gain) || gain <= 0
+    gain = 1;
+end
+offset = mean(fh(:)) - gain * mean(fv(:));
+gv = gain * gv + offset;
+end
+
+% ==================================================
+function w = tukeywindow(n,r)
+% tapered cosine (Tukey) window of length n, where r is the fraction of the
+% window inside the cosine tapers (0: rectangular, 1: Hann). Equivalent to
+% TUKEYWIN, without requiring the Signal Processing Toolbox.
+w = ones(n,1);
+if r <= 0 || n < 2
+    return
+end
+r = min(r,1);
+x = linspace(0,1,n).';
+I = x < r/2;
+w(I) = 0.5*(1 + cos(2*pi/r*(x(I) - r/2)));
+I = x >= 1 - r/2;
+w(I) = 0.5*(1 + cos(2*pi/r*(x(I) - 1 + r/2)));
 end
 
 % ==================================================

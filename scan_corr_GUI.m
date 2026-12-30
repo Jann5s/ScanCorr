@@ -25,6 +25,7 @@ defini.SaveRBT = true;
 defini.RotateH = 0; % number of 90 degrees rotations
 defini.RotateV = 1; % number of 90 degrees rotations
 defini.DatabarRemove = true;
+defini.ContrastCorr = true;
 defini.ROI = 50; % pixels from the boundary
 defini.ROI_NAN = false;
 
@@ -49,6 +50,14 @@ end
 
 % read ini-file, with the stored defaults
 ini = iniread();
+
+% options missing in the ini-file (e.g. from an older version) get the default
+fields = fieldnames(defini);
+for ii = 1:numel(fields)
+    if ~isfield(ini,fields{ii})
+        ini.(fields{ii}) = defini.(fields{ii});
+    end
+end
 
 % the step options
 step_opts{1,1} = 'PolyOrder';
@@ -96,8 +105,6 @@ color.go = [0.533 0.80 0.533];
 color.abort = [0.831 0.416 0.416];
 color.progress1 = [0.533 0.80 0.533];
 color.progress2 = [0.333 0.667 0.333];
-color.fontA = '#804515';
-color.fontB = '#0D4D4D';
 color.col1 = [0.133 0.40 0.40];
 color.col2 = [0.667 0.424 0.224];
 color.roi = [0.0 1.0 1.0];
@@ -172,7 +179,7 @@ pos.fig = [left, bottom, width, height];
 
 % The toolbar figure
 Hf = figure('OuterPosition',pos.fig);
-Hf.Name = 'Scan_Corr 2.01';
+Hf.Name = 'Scan_Corr 2.2';
 Hf.NumberTitle = 'off';
 Hf.Color = color.bg;
 Hf.MenuBar = 'none';
@@ -183,12 +190,11 @@ Hf.PaperUnits = 'inches';
 Hf.PaperPosition = pos.fig.*[0 0 1e-2 1e-2];
 Hf.PaperSize = pos.fig(3:4).*[1e-2 1e-2];
 
-% force light theme
-if ~isMATLABReleaseOlderThan("R2025a")
+% force the light theme (R2025a and newer), the GUI colors assume it
+if isprop(Hf,'Theme')
     drawnow;pause(0.1);
     theme(Hf,'light');
 end
-
 
 % Create the TABS
 tabgp = uitabgroup(Hf,'Position',[0 0 1 1]);
@@ -470,7 +476,17 @@ Hb.DatabarRemove = uicontrol('String','Auto remove databar',...
     'HorizontalAlignment','left',...
     'Units','normalized',...
     'FontSize',fontsize(2),...
-    'Position',[x0(1),y0(row),x0(3)-x0(1),dy],...
+    'Position',[x0(1),y0(row),dx,dy],...
+    'BackgroundColor',color.bg,...
+    'Parent',Hp2);
+Hb.ContrastCorr = uicontrol('String','Contrast correction',...
+    'ToolTipString','Match the brightness and contrast of the V image to the H image, using the gray values inside the ROI',...
+    'Style','checkbox',...
+    'Value',ini.ContrastCorr,...
+    'HorizontalAlignment','left',...
+    'Units','normalized',...
+    'FontSize',fontsize(2),...
+    'Position',[x0(2),y0(row),dx,dy],...
     'BackgroundColor',color.bg,...
     'Parent',Hp2);
 row = row + 1;
@@ -1011,7 +1027,7 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
         opt.handles.abort = Hb.abort;        
         
         % get the options from the uicontrols
-        opt.TIFdepth = tiffdepths{Hb.TIFdepth.Value};
+        opt.TIFdepth = str2double(tiffdepths{Hb.TIFdepth.Value});
         opt.SaveCOR = Hb.SaveCOR.Value;
         opt.SaveRES = Hb.SaveRES.Value;
         opt.SavePNG = Hb.SavePNG.Value;
@@ -1021,6 +1037,7 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
         opt.RotateH = round(eval(Hb.RotateH.String));
         opt.RotateV = round(eval(Hb.RotateV.String));
         opt.DatabarRemove = Hb.DatabarRemove.Value;
+        opt.ContrastCorr = Hb.ContrastCorr.Value;
         opt.ROI = eval(Hb.ROI.String);
         
         opt.RBT_flag = Hb.RBT_flag.Value;
@@ -1289,11 +1306,6 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
                 hvstr = 'H';
             else
                 hvstr = 'V';
-            end
-            if any(mod(k,4) == [1,2])
-                fontcol = color.fontA;
-            else
-                fontcol = color.fontB;
             end
             Hb.imlist.String{k} = sprintf('%03d %s: %s',ceil(k/2),hvstr,filename);
         end
@@ -1610,6 +1622,7 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
         str{end+1} = sprintf('%s = %d %% %s','RotateH',ini.RotateH,'number of 90 degree CC rotations for H');
         str{end+1} = sprintf('%s = %d %% %s','RotateV',ini.RotateV,'number of 90 degree CC rotations for V');
         str{end+1} = sprintf('%s = %d %% %s','DatabarRemove',ini.DatabarRemove,'auto remove the databar [0=false,1=true]');
+        str{end+1} = sprintf('%s = %d %% %s','ContrastCorr',ini.ContrastCorr,'match the brightness and contrast of V to H inside the ROI [0=false,1=true]');
         str{end+1} = sprintf('%s = %s %% %s','ROI',mat2str(ini.ROI),'the relative border around the ROI');
         str{end+1} = sprintf('%s = %d %% %s','ROI_NAN',ini.ROI_NAN,'paint pixels outside the ROI as nan in the stored iamges');
         
@@ -1653,6 +1666,7 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
             ini.RotateH = round(eval(Hb.RotateH.String));
             ini.RotateV = round(eval(Hb.RotateV.String));
             ini.DatabarRemove = Hb.DatabarRemove.Value;
+            ini.ContrastCorr = Hb.ContrastCorr.Value;
             ini.ROI = eval(Hb.ROI.String);
             ini.ROI_NAN = false;
             

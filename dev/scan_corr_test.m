@@ -1,3 +1,4 @@
+% development script, run it from the repository root: addpath dev
 clear; close all
 
 if true

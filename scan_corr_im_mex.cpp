@@ -27,8 +27,8 @@
 #include <mutex>
 #include <vector>
 
-// include¡ for the bspline code
-#include    "lib/interp_bspline.hpp"
+// include for the bspline code
+#include    "lib/bspline.hpp"
 
 // constants
 enum Interp { i2 = 2, i3 = 3, i4 = 4, i5 = 5, i6 = 6, i7 = 7, i8 = 8, i9 = 9};
@@ -47,7 +47,7 @@ void BSCoeff(float *c, float *g, const int &n, const int &m, const int &s, const
 	}
 
 	// convert to BSpline coefficients
-	int Error = SamplesToCoefficients(c, n, m, s, tol);
+	int Error = bspline_prefilter(c, n, m, s, tol);
 };
 
 
@@ -129,7 +129,7 @@ public:
     if (is_inside(x, y) == 0) {
         return std::numeric_limits<float>::quiet_NaN();
     }
-    return (float)InterpolatedValue(gh, n, m, y, x, s);
+    return (float)bspline_interpolate(gh, n, m, x, y, s);
   }
 
 	// interpolate on gv
@@ -137,7 +137,7 @@ public:
 		if (is_inside(x, y) == 0) {
 			return std::numeric_limits<float>::quiet_NaN();
 		}
-		return (float)InterpolatedValue(gv, n, m, y, x, s);
+		return (float)bspline_interpolate(gv, n, m, x, y, s);
 	}
 
   // Merge

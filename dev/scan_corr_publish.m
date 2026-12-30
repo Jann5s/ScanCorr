@@ -1,4 +1,5 @@
-[n, m] = size(out.res);
+% plot the result of a correction, expects <out> from scan_corr in the workspace
+[n, m] = size(out.R);
 opt.fontsize = 18;
 
 % prepare a figure
@@ -25,7 +26,7 @@ set(hdl_fig,'PaperUnits','inches','PaperPosition',figpos.*[0 0 1e-2 1e-2])
 set(hdl_fig,'PaperSize',figpos(3:4).*[1e-2 1e-2])
 
 hdl_a(1) = axes('Position',[xpos(2),ypos(2),w2,h2],'FontSize',opt.fontsize);
-hdl_i = imagesc(out.res);
+hdl_i = imagesc(out.R);
 set(hdl_a(1),'Box','On','DataAspectRatio',[1 1 1]);
 set(hdl_a(1),'Xtick',{},'Ytick',{});
 colorbar

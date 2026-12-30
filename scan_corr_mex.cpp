@@ -32,8 +32,8 @@
 #include <mutex>
 #include <vector>
 
-// include¡ for the bspline code
-#include    "lib/interp_bspline.hpp"
+// include for the bspline code
+#include    "lib/bspline.hpp"
 
 // constants
 enum Mode { horizontal, vertical };
@@ -149,7 +149,7 @@ public:
 
 	 // interpolate on g
   float g_get_val(const double &x, const double &y) const {
-    return (float)InterpolatedValue(g, n, m, y, x, s);
+    return (float)bspline_interpolate(g, n, m, x, y, s);
   }
   
   // get a value in f
@@ -502,7 +502,7 @@ void mexFunction( int nlhs, mxArray *plhs[],
 	}
 
 	// convert to BSpline coefficients
-  int Error = SamplesToCoefficients(c, n, m, s, tol);
+  int Error = bspline_prefilter(c, n, m, s, tol);
 
   // RMS counter
   int visited_px = 0;
