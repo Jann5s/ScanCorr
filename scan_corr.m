@@ -683,7 +683,7 @@ if opt.Steps_flag
         % create the h-blocks
         LTh = zeros(nb,1);
         Nrh = roiv(2) - roiv(1);
-        Nh = floor(Nrh / LineThickness);
+        Nh = max(floor(Nrh / LineThickness), 1);
         ind = floor(linspace(1,Nh+1,Nrh+1));
         LTh( roiv(1)+(1:Nrh) ) = ind(1:Nrh);
         
@@ -698,7 +698,7 @@ if opt.Steps_flag
         % create the v-blocks
         LTv = zeros(mb,1);
         Nrv = roih(2) - roih(1);
-        Nv = floor(Nrv / LineThickness);
+        Nv = max(floor(Nrv / LineThickness), 1);
         ind = floor(linspace(1,Nv+1,Nrv+1));
         LTv( roih(1)+(1:Nrv) ) = ind(1:Nrv);
         
@@ -882,7 +882,26 @@ end
 [f, R] = scan_corr_im_mex(gh,gv,Ah,Av,InterpMethod);
 
 if opt.SavePNG
-    savepng(sprintf('%s_scancorr.png',opt.Savename),hdl_fig,opt.dpi)
+    filename = sprintf('%s_scancorr.png',opt.Savename);
+    FigPosition = hdl_fig.Position;
+    hdl_pan = hdl_a.Parent;
+    if strcmpi(hdl_pan.Type, 'uipanel')
+        PanPosition = FigPosition .* hdl_pan.Position;
+        Position = [FigPosition(1:2), PanPosition(3:4)];
+    else
+        Position = FigPosition;
+    end
+    fig = figure('Name', filename, 'Position', Position);
+    % force light theme
+    if ~isMATLABReleaseOlderThan("R2025a")
+        drawnow;pause(0.1);
+        theme(fig,'light');
+    end
+
+    copyobj(hdl_pan.Children, fig);
+    drawnow
+    savepng(filename,fig,opt.dpi)
+    delete(fig);
 end
 
 out.im = f;
