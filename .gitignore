@@ -16,3 +16,6 @@ test/
 
 # Matlab Compiler project (machine specific)
 *.prj
+
+# output of the example
+example/results/

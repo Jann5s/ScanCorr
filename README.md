@@ -15,7 +15,7 @@ This type of algorithm requires a lot of iterations of many pixels, so to keep c
 
 
 ## Installation
-For installation, not much is required, except that the two mex files need to be compiled for your system. To do so, [scan_corr_mex_compile.m](scan_corr_mex_compile.m) is provided which does exactly this. Naturally, your system needs to be configured for mex file compilation, for which I refer the user to the Matlab documentation on the matter. Precompiled mex files are included for Windows only (`mexw64`), on macOS and Linux they need to be compiled.
+For installation, not much is required, except that the two mex files need to be compiled for your system. To do so, [scan_corr_mex_compile.m](scan_corr_mex_compile.m) is provided which does exactly this. Naturally, your system needs to be configured for mex file compilation, for which I refer the user to the Matlab documentation on the matter. Precompiled mex files are included for Windows (`mexw64`) and macOS on Apple Silicon (`mexmaca64`), on other systems they need to be compiled.
 
 No toolboxes are required on recent versions of Matlab. On older versions, the functions `rms` and `quantile` come from the Signal Processing and the Statistics toolboxes respectively.
 
@@ -31,6 +31,8 @@ out = scan_corr(gh,gv,opt);
 ```
 
 All options are documented in `help scan_corr`.
+
+The folder [example](example) contains a pair of SEM images (scanned at 0 and 90 degrees) and the script [scan_corr_example.m](example/scan_corr_example.m) that corrects them, which is a quick way to test the installation. In the GUI, add the two images in this order (0 degrees first) and press Go.
 
 The folder `dev` contains the scripts used during development, they are not needed to use the tool.
 
