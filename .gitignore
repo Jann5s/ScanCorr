@@ -13,3 +13,6 @@ test/
 .DS_Store
 *.asv
 *~
+
+# Matlab Compiler project (machine specific)
+*.prj

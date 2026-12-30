@@ -7,7 +7,7 @@ function out = scan_corr(gh,gv,varargin)
 % out is the output structure with the following fields:
 % im          : the corrected image 0.5*(gh(x+uh) + gv(x+uv))
 % R           : the residual image (gh(x+uh) - gv(x+uv))
-% r           : the rms of R
+% r           : the rms of the residual inside the ROI, at the last iteration
 % uh          : the row displacements applied to gh (in x and y)
 % uv          : the column displacements applied to gv (in x and y)
 % ind_drift   : the mean strain due to drift [hx, hy ; vx, vy]
@@ -162,10 +162,10 @@ function out = scan_corr(gh,gv,varargin)
 % Blur          : ([8, 4, 2, 1, 0]) blur the image with a gaussian blur of
 %                 radius R. For a fine image pattern (a few pixels)
 %                 keep both Blur and Bin at 2 or lower.
-% ConvCrit      : ([1e-3, 1e-3, 1e-3, 1e-3, 1e-4]) consider the step
+% ConvCrit      : ([1e-2, 1e-2, 1e-2, 1e-2, 1e-4]) consider the step
 %                 converged if the RMS of the update in the displacement is
 %                 smaller than this criterium.
-% IterMax       : ([30, 30, 30, 30, 40]) the maximum number of iterations
+% IterMax       : (30) the maximum number of iterations
 %                 per step. Note that one iteration entails a correction of
 %                 the horizontal image AND a correction of the vertical
 %                 image, each may contain mutliple sub-iterations.
@@ -210,8 +210,8 @@ function out = scan_corr(gh,gv,varargin)
 
 out = [];
 
-if nargin == 0
-    error('expecting at least 2 inputs')
+if nargin < 2
+    error('expecting at least 2 inputs: scan_corr(gh,gv)')
 end
 
 % default options
@@ -244,8 +244,8 @@ opt.PolyOrder = [2, 2, 0, 0, 0];
 opt.LineThickness = [1, 1, 10, 3, 1];
 opt.Bin = [4, 4, 2, 2, 1];
 opt.Blur = [8, 4, 2, 1, 0];
-opt.ConvCrit = [1e-3, 1e-3, 1e-3, 1e-3, 1e-4];
-opt.IterMax = [30, 30, 30, 30, 40];
+opt.ConvCrit = [1e-2, 1e-2, 1e-2, 1e-2, 1e-4];
+opt.IterMax = 30;
 opt.SubIterMax = 3;
 opt.TrustRegion = 2;
 opt.InterpMethod = [3, 3, 3, 3, 5];
@@ -262,9 +262,11 @@ if (nargin == 3) && ~isempty(varargin{1}) && isstruct(varargin{1})
     fields = fieldnames(varargin{1});
     for k = 1:numel(fields)
         field = (fields{k});
-        if ~isempty(field)
-            opt.(field) = varargin{1}.(field);
+        if ~isfield(opt,field)
+            warning('scan_corr:unknownOption','unknown option <%s> is ignored (option names are case sensitive)',field);
+            continue
         end
+        opt.(field) = varargin{1}.(field);
     end
 end
 
@@ -302,10 +304,18 @@ if ~isempty(opt.Savename)
     [sPath, sFilename, ~] = fileparts( opt.Savename );
     opt.Savename = fullfile(sPath,sFilename);
     
+    % create the folder if it does not exist
+    if ~isempty(sPath) && ~exist(sPath,'dir')
+        mkdir(sPath);
+    end
+    
     if opt.SaveLOG
         opt.Logfile = [opt.Savename  '_log.txt'];
         % clear the file
         fid = fopen(opt.Logfile,'w+t');
+        if fid == -1
+            error('cannot write to the logfile: %s',opt.Logfile)
+        end
         fclose(fid);
     else
         opt.Logfile = [];
@@ -694,11 +704,6 @@ if opt.Steps_flag
             logprintf(opt.Logfile,'      %15s: %g \n','SubIterMax',SubIterMax);
             logprintf(opt.Logfile,'      %15s: %g \n','TrustRegion',TrustRegion);
             logprintf(opt.Logfile,'      %15s: %g \n','InterpMethod',InterpMethod);
-        end
-        
-        if LineThickness == 0
-            % disabled step, move on to the next
-            continue
         end
         
         % define the linethickness and blur relative to the original image size
@@ -1141,8 +1146,8 @@ function A = databar_remove(A,T)
 
 m = size(A,2);
 
-% count the number of pixels with zero derivative
-d = sum(diff(A,1,2)==0,2);
+% count the number of pixels with zero derivative (in all color channels)
+d = sum(all(diff(A,1,2)==0,3),2);
 
 % find the first row that surpasses the threshold
 n = find(d > T*m,1) - 1;
@@ -1153,7 +1158,7 @@ elseif n < 0.75*size(A,1)
     warning('databar removal failed');
 else
     % crop out the databar
-    A = A(1:n,:);
+    A = A(1:n,:,:);
 end
 
 end
@@ -1275,7 +1280,7 @@ rstr = sprintf('-r%d',r);
 % fix the extention, to be always .png (small case)
 filename = [regexprep(filename,'.png$','','ignorecase') '.png'];
 
-% save pdf
+% save png
 print(H,filename,'-dpng',rstr)
 
 set(H,'Color',C);
@@ -1431,7 +1436,8 @@ for i = 1:2
     
     % create the kernel
     % ------------------------
-    K = DiscreteGaussKernel(R(i),4);
+    % the kernel covers 4 times the radius on each side
+    K = DiscreteGaussKernel(R(i),ceil(4*R(i)));
     
     % mirroring the image
     % ------------------------

@@ -64,7 +64,7 @@ public:
   int N = 0;
 
 	// region of interest
-	int *roi; // [left, right, top, bottom]
+	int *roi; // first and last index (zero based, inclusive)
   
   // interpolation
   int s = 0;
@@ -117,7 +117,7 @@ public:
   }
 
 	int is_inroi(const int &i) const {
-		if ((i < roi[0]) || (i > roi[1] - 1)) {
+		if ((i < roi[0]) || (i > roi[1])) {
 			return 0;
 		}
 		else {
@@ -421,7 +421,8 @@ void mexFunction( int nlhs, mxArray *plhs[],
   }
   
   if (Nthreads == 0) {
-      Nthreads = std::thread::hardware_concurrency();
+      // may be zero if the number of cores cannot be detected
+      Nthreads = std::max(int(std::thread::hardware_concurrency()), 1);
   }
 
   // get some data sizes
@@ -432,16 +433,16 @@ void mexFunction( int nlhs, mxArray *plhs[],
   int roi[2] = { 0 };
 	if (mode == horizontal) {
 		roi[0] = std::max(int(roi_[0] - 1), 0);
-		roi[1] = std::min(int(roi_[1] - 1), m);
+		roi[1] = std::min(int(roi_[1] - 1), m - 1);
 	}
 	else {
 		roi[0] = std::max(int(roi_[0] - 1), 0);
-		roi[1] = std::min(int(roi_[1] - 1), n);
+		roi[1] = std::min(int(roi_[1] - 1), n - 1);
 	}
   
-  for (int i = 1; i < 2 ; i++){
+  for (int i = 0; i < 2 ; i++){
     if (f_siz[i] != g_siz[i]) {
-      mexErrMsgIdAndTxt(messageid,"f and g must be the same size"); // TODO this is not required with a bit of smarter coding
+      mexErrMsgIdAndTxt(messageid,"the two images must be the same size");
     }
   }
   
@@ -451,9 +452,9 @@ void mexFunction( int nlhs, mxArray *plhs[],
   if ( (mode == vertical) && (Nbin != m) ){
     mexErrMsgIdAndTxt(messageid,"The bin vector must match the image width (vertical mode).");
   }
-  for (int i = 1; i < Nbin; i++){
+  for (int i = 0; i < Nbin; i++){
     if ( bin[i] < 0) {
-      mexErrMsgIdAndTxt(messageid,"bin values must be larger than zero");
+      mexErrMsgIdAndTxt(messageid,"bin values must not be negative");
     }
     if ( bin[i] - 1 >= N ) {
       mexErrMsgIdAndTxt(messageid,"bin values must be smaller than numel(a)/2");

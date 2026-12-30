@@ -227,7 +227,7 @@ void mexFunction( int nlhs, mxArray *plhs[],
   float *gh = (float *)mxGetData(prhs[0]) ;
 
 	if (!mxIsClass(prhs[1], "single")) {
-		mexErrMsgIdAndTxt(messageid, "gh must be single");
+		mexErrMsgIdAndTxt(messageid, "gv must be single");
 	}
 	const int gv_dims = mxGetNumberOfDimensions(prhs[1]);
   const mwSize *gv_siz = mxGetDimensions(prhs[1]);
@@ -272,16 +272,17 @@ void mexFunction( int nlhs, mxArray *plhs[],
   }
   
   if (Nthreads == 0) {
-      Nthreads = std::thread::hardware_concurrency();
+      // may be zero if the number of cores cannot be detected
+      Nthreads = std::max(int(std::thread::hardware_concurrency()), 1);
   }
 
   // get some data sizes
   int n = gh_siz[0];
   int m = gv_siz[1];
 
-  for (int i = 1; i < 2 ; i++){
+  for (int i = 0; i < 2 ; i++){
     if (gh_siz[i] != gv_siz[i]) {
-      mexErrMsgIdAndTxt(messageid,"f and g must be the same size"); // TODO this is not required with a bit of smarter coding
+      mexErrMsgIdAndTxt(messageid,"the two images must be the same size");
     }
   }
 

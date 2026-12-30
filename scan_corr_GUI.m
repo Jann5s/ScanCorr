@@ -9,7 +9,8 @@ if isdeployed
     inifile = fullfile(userpath,'scan_corr_GUI.ini');
     currentpath = userpath;
 else
-    inifile = 'scan_corr_GUI.ini';
+    % the settings are stored next to this file
+    inifile = fullfile(fileparts(mfilename('fullpath')),'scan_corr_GUI.ini');
     currentpath = pwd;
 end
 
@@ -70,31 +71,10 @@ step_opts{7,1} = 'SubIterMax';
 step_opts{8,1} = 'TrustRegion';
 step_opts{9,1} = 'InterpMethod';
 
-% the the longest definition
 Nsteps = 1;
-for ii = 1:numel(step_opts)
-    N = numel(ini.(step_opts{ii}));
-    Nsteps = max(Nsteps,N);
-end
-
-% pad all using the last value
-for ii = 1:numel(step_opts)
-    N = numel(ini.(step_opts{ii}));
-    ini.(step_opts{ii})(N+1:Nsteps) = ini.(step_opts{ii})(N);
-end
-
 SO = [];
 StepList = {};
-steplist_update();
-
-ini.Bin = round(ini.Bin);
-ini.LineThickness = round(ini.LineThickness);
-ini.IterMax = round(ini.IterMax);
-ini.SubIterMax = round(ini.SubIterMax);
-ini.InterpMethod = round(ini.InterpMethod);
-if any( ini.InterpMethod < 2 ) || any( ini.InterpMethod > 9 )
-    error( 'InterpMethod must be between 2 and 9 (inclusive)' )
-end
+ini_prepare();
 
 
 % colors
@@ -268,7 +248,7 @@ uicontrol('String','Down',...
     'call',{@image_fun,'down'});
 
 uicontrol('String','Interlace',...
-    'ToolTipString','Iterlace the selection [a,a,a,b,b,b] -> [a,b,a,b,a,b]',...
+    'ToolTipString','Interlace the selection [a,a,a,b,b,b] -> [a,b,a,b,a,b]',...
     'Style','pushbutton',...
     'Units','normalized',...
     'FontSize',fontsize(2),...
@@ -603,7 +583,7 @@ uicontrol('String','Remove',...
     'BackgroundColor',color.button,...
     'call',{@step_fun,'del'});
 uicontrol('String','Up',...
-    'ToolTipString','remove the selected steps from the list',...
+    'ToolTipString','move the selected steps up',...
     'Style','pushbutton',...
     'Units','normalized',...
     'FontSize',fontsize(2),...
@@ -612,7 +592,7 @@ uicontrol('String','Up',...
     'BackgroundColor',color.button,...
     'call',{@step_fun,'up'});
 uicontrol('String','Down',...
-    'ToolTipString','remove the selected steps from the list',...
+    'ToolTipString','move the selected steps down',...
     'Style','pushbutton',...
     'Units','normalized',...
     'FontSize',fontsize(2),...
@@ -854,7 +834,7 @@ Hs = uicontrol('String',{'';'';'Status text, new lines appear at the top, read t
     'Parent',Hp2);
 
 Hb.go = uicontrol('String','Go',...
-    'ToolTipString','add images to the list',...
+    'ToolTipString','start the correction of all the image pairs in the list',...
     'Style','pushbutton',...
     'Units','normalized',...
     'FontSize',fontsize(2),...
@@ -864,7 +844,7 @@ Hb.go = uicontrol('String','Go',...
     'call',@go);
 
 Hb.abort = uicontrol('String','Abort',...
-    'ToolTipString','remove the selected images from the list',...
+    'ToolTipString','stop the running correction',...
     'Style','togglebutton',...
     'Units','normalized',...
     'FontSize',fontsize(2),...
@@ -965,6 +945,12 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
 
 % ---------------------------------------------
     function go(varargin)
+        % one run at a time: disable the button until this function ends
+        Hb.go.Enable = 'off';
+        restore_go = onCleanup(@() set(Hb.go,'Enable','on'));
+        % forget an abort that was pressed while idle
+        Hb.abort.Value = 0;
+        
         appendstat('Go...');
         Nf = numel(filelist);
         
@@ -1009,8 +995,8 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
         % process options
         % --------------
         
-        % read the step data
-        opt = ini;
+        % read the step data (without the options that only the GUI uses)
+        opt = rmfield(ini,'SaveMAT');
         
         % fixed options
         opt.Verbose = 1;
@@ -1120,7 +1106,7 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
         m = size(A,2);
         
         % count the number of pixels with zero derivative
-        d = sum(diff(A,1,2)==0,2);
+        d = sum(all(diff(A,1,2)==0,3),2);
         
         % find the first row that surpasses the threshold
         n = find(d > T*m,1) - 1;
@@ -1131,7 +1117,7 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
             warning('databar removal failed');
         else
             % crop out the databar
-            A = A(1:n,:);
+            A = A(1:n,:,:);
         end
     end
 
@@ -1203,7 +1189,11 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
                 Nf = numel(filelist);
                 notselected = setdiff(1:Nf,selected);
                 filelist = filelist(notselected);
-                Hb.imlist.Value = 1;
+                if isempty(filelist)
+                    Hb.imlist.Value = [];
+                else
+                    Hb.imlist.Value = 1;
+                end
                 update_filelist();
                 if numel(selected) == 1
                     appendstat('Remove: 1 file removed from the list');
@@ -1313,12 +1303,67 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
 
 
 % ---------------------------------------------
+    function ini_prepare()
+        % make all step options the same length and update the step list
+        
+        % the the longest definition
+        Nsteps = 1;
+        for k = 1:numel(step_opts)
+            Nsteps = max(Nsteps,numel(ini.(step_opts{k})));
+        end
+        
+        % pad all using the last value
+        for k = 1:numel(step_opts)
+            N = numel(ini.(step_opts{k}));
+            ini.(step_opts{k})(N+1:Nsteps) = ini.(step_opts{k})(N);
+        end
+        
+        ini.Bin = round(ini.Bin);
+        ini.LineThickness = round(ini.LineThickness);
+        ini.IterMax = round(ini.IterMax);
+        ini.SubIterMax = round(ini.SubIterMax);
+        ini.InterpMethod = round(ini.InterpMethod);
+        if any( ini.InterpMethod < 2 ) || any( ini.InterpMethod > 9 )
+            error( 'InterpMethod must be between 2 and 9 (inclusive)' )
+        end
+        
+        steplist_update();
+    end
+
+% ---------------------------------------------
+    function controls_update()
+        % set all the controls to the values in ini
+        Hb.TIFdepth.Value = ini.TIFdepth;
+        Hb.SaveLOG.Value = ini.SaveLOG;
+        Hb.SaveCOR.Value = ini.SaveCOR;
+        Hb.SaveRES.Value = ini.SaveRES;
+        Hb.SavePNG.Value = ini.SavePNG;
+        Hb.SaveMAT.Value = ini.SaveMAT;
+        Hb.SaveRBT.Value = ini.SaveRBT;
+        
+        Hb.RotateH.String = num2str(ini.RotateH);
+        Hb.RotateV.String = num2str(ini.RotateV);
+        Hb.DatabarRemove.Value = ini.DatabarRemove;
+        Hb.ContrastCorr.Value = ini.ContrastCorr;
+        Hb.ROI.String = mat2str(ini.ROI);
+        
+        Hb.RBT_flag.Value = ini.RBT_flag;
+        Hb.RBT_Window.String = num2str(ini.RBT_Window);
+        Hb.Steps_flag.Value = ini.Steps_flag;
+        
+        Hb.StepList.Value = 1;
+        Hb.StepList.String = StepList;
+        step_fun([],[],'select');
+    end
+
+% ---------------------------------------------
     function steplist_update(varargin)
         SO = zeros(numel(step_opts),Nsteps);
         for k = 1:numel(step_opts)
             SO(k,:) = ini.(step_opts{k});
         end
         
+        StepList = cell(Nsteps,1);
         for k = 1:Nsteps
             frmt = 'Step %i [%2d,%4d,%3d,%5.1f, %7.1e,%3d,%3d,%3d, %d]';
             StepList{k,1} = sprintf(frmt,k,SO(:,k));
@@ -1535,7 +1580,7 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
     function help_fun(varargin)
         % this function creates a new window with the following text inside
         % if the help is not open, otherwise it closes the help window
-        helpfile = 'scan_corr_GUI_Help.txt';
+        helpfile = fullfile(fileparts(mfilename('fullpath')),'scan_corr_GUI_Help.txt');
         if exist(helpfile,'file')
             fid = fopen(helpfile,'rt');
             txt = textscan(fid,'%s','Whitespace','','Delimiter','\n');
@@ -1675,8 +1720,13 @@ set(hdl_a(3),'Position',[xpos(2),ypos(1),w2,h1]);
             ini.Steps_flag = Hb.Steps_flag.Value;
                         
             iniwrite(ini)
+            appendstat('The current settings are saved as defaults');
         elseif strcmpi(type,'reset')
             iniwrite(defini)
+            ini = defini;
+            ini_prepare();
+            controls_update();
+            appendstat('The settings are reset to the defaults');
         end
     end
 
